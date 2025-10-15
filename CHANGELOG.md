@@ -6,6 +6,49 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ## [Unreleased]
 
+### Added
+
+- [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
+- CI: build timeouts.
+- C++20 Support (#1235 by @KKQ-KKQ)
+
+### Changed
+
+- Refactor the messaging system
+  Trading off complexity when parsing/replying to the messages for complexity
+  in some templated and overloaded code blocks.
+- Truncate MIDI values when denormalizing (by @essej).
+- Improved note-on performance (#1232 by @KKQ-KKQ)
+- Updated abseil-cpp to 20240116.0.
+- Usual little CI improvements.
+
+### Fixed
+
+- Tweak SynthMessaging (#1241)
+- Fix a ModMatrix bug (#1242)
+- Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
+
+## [1.2.3] - 2024-01-15
+
+### Added
+
+- Support for curvecc opcodes on v1 EGs (@PythonBlue)
+- Support for `lotimer/hitimer` (@essej)
+
+### Changed
+
+- Allow polyphonic aftertouch (cc 130) to respect the note number, which improves e.g. the choking logic (@essej)
+
+### Fixed
+
+- Adjusted the gain compensation on pan stages (@cvde)
+- Ensure that voices are cleaned up before being force-reused (@iv-m)
+- Fixed a bug in the wavpack wrapper for multichannel files (@KKQ-KKQ)
+- Fixed a bug in the way the tuning root was computed (@KKQ-KKQ)
+- Fixed a bug where samples would be loaded in RAM twice when using `hint_ram_based=1`
+- Fixed a bug where quasi-simultaneous notes would not properly choke each other
+- Don't send a note off even if a note was choked by a CC event.
+
 ## [1.2.2] - 2023-08-25
 
 ### Added
@@ -112,7 +155,7 @@ This project tries to adhere to [Semantic Versioning][2].
   a 16-out version (as 8 stereo outs) (#1002)
 - The `emscripten` branch allows to run sfizz through WASM
   for your web-oriented needs. An example with WebMidi
-  is available at https://sfz.tools/sfizz-webaudio/
+  is available at https://sfztools.github.io/sfizz-webaudio/
   (requires a Chromium-based browser),
   with source code at https://github.com/sfztools/sfizz-webaudio.
 - sfizz can now parse embedded samples in base64 data (#1041)
@@ -280,7 +323,7 @@ This project tries to adhere to [Semantic Versioning][2].
 ## [1.0.0] - 2021-04-16
 
 - SFZ v1 is virtually supported except for a handful of opcodes.
-  Please check https://sfz.tools/sfizz/development/status/
+  Please check https://sfztools.github.io/sfizz/development/status/
   for the up-to-date status of opcode support.
 - It is now possible to build sfizz without relying on libsndfile,
   using a set of libraries. This is now the default build mode.
@@ -792,7 +835,8 @@ becoming a library to be used in other projects, plus a LV2 plugin.
 [1]: https://keepachangelog.com/en/1.0.0/
 [2]: https://semver.org/spec/v2.0.0.html
 
-[Unreleased]: https://github.com/sfztools/sfizz/compare/1.2.2...HEAD
+[Unreleased]: https://github.com/sfztools/sfizz/compare/1.2.3...HEAD
+[1.2.3]:  https://github.com/sfztools/sfizz/compare/1.2.2...1.2.3
 [1.2.2]:  https://github.com/sfztools/sfizz/compare/1.2.1...1.2.2
 [1.2.1]:  https://github.com/sfztools/sfizz/compare/1.2.0...1.2.1
 [1.2.0]:  https://github.com/sfztools/sfizz/compare/1.1.1...1.2.0

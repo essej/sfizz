@@ -8,6 +8,7 @@
 #include "Config.h"
 #include "utility/Debug.h"
 #include "utility/Macros.h"
+#include "utility/U8Strings.h"
 #include "modulations/ModId.h"
 #include "modulations/ModKey.h"
 #include "modulations/ModMatrix.h"
@@ -33,6 +34,7 @@
 #include "parser/Parser.h"
 #include <absl/algorithm/container.h>
 #include <absl/memory/memory.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
@@ -455,14 +457,8 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
         case hash("hint_ram_based"):
         {
             FilePool& filePool = resources_.getFilePool();
-            if (member.value == "1")
-                filePool.setRamLoading(true);
-            else if (member.value == "0")
-                filePool.setRamLoading(false);
-            else
-                DBG("Unsupported value for hint_ram_based: " << member.value);
-            break;
-        }
+            filePool.setRamLoading(member.read(Default::ramBased));
+        } break;
         case hash("hint_stealing"):
             switch(hash(member.value)) {
             case hash("first"):
@@ -752,7 +748,7 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
     filePool.setRootDirectory(rootDirectory);
 
     // a string representation used for OSC purposes
-    rootPath_ = rootDirectory.u8string();
+    rootPath_ = u8EncodedString(rootDirectory);
 
     size_t currentRegionIndex = startRegionIdx;
     size_t currentRegionCount = layers_.size();
@@ -1220,7 +1216,6 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
     { // Main render block
         ScopedTiming logger { callbackBreakdown.renderMethod, ScopedTiming::Operation::addToDuration };
-        tempMixSpan->fill(0.0f);
 
         for (auto& voice : impl.voiceManager_) {
             if (voice.isFree())
@@ -1258,6 +1253,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
         const int numChannels = static_cast<int>(buffer.getNumChannels());
         for (int i = 0; i < impl.numOutputs_; ++i) {
+            tempMixSpan->fill(0.0f);
             const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
             auto outputSpan = buffer.getStereoSpan(outputStart);
             const auto& effectBuses = impl.getEffectBusesForOutput(i);
@@ -1420,16 +1416,17 @@ void Synth::Impl::startVoice(Layer* layer, int delay, const TriggerEvent& trigge
     if (selectedVoice == nullptr)
         return;
 
+    selectedVoice->reset();
     if (selectedVoice->startVoice(layer, delay, triggerEvent))
         ring.addVoiceToRing(selectedVoice);
 }
 
-void Synth::Impl::checkOffGroups(const Region* region, int delay, int number)
+void Synth::Impl::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
 {
     for (auto& voice : voiceManager_) {
         if (voice.checkOffGroup(region, delay, number)) {
             const TriggerEvent& event = voice.getTriggerEvent();
-            if (event.type == TriggerEventType::NoteOn)
+            if (event.type == TriggerEventType::NoteOn && !chokedByCC)
                 noteOffDispatch(delay, event.number, event.value, event.value2);
         }
     }
@@ -1489,10 +1486,10 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity, floa
     for (Layer* layer : noteActivationLists_[usenote]) {
         if (layer->registerNoteOn(noteNumber, velocity, randValue, usenote)) {
             const Region& region = layer->getRegion();
-            if (region.useTimerRange && ! voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
+            if (region.useTimerRange && !voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
                 continue;
 
-            checkOffGroups(&region, delay, usenote);
+            checkOffGroups(&region, delay, noteNumber);
             TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity, basePitch };
             startVoice(layer, delay, triggerEvent, ring);
         }
@@ -1570,7 +1567,7 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
             if (region.useTimerRange && ! voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
                 continue;
 
-            checkOffGroups(&region, delay, ccNumber);
+            checkOffGroups(&region, delay, ccNumber, true);
             startVoice(layer, delay, triggerEvent, ring);
         }
     }

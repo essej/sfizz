@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "Region.h"
+#include "Defaults.h"
 #include "Opcode.h"
 #include "MathHelpers.h"
 #include "FilePool.h" // for region length check in output
@@ -1060,12 +1061,30 @@ bool sfz::Region::parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescrip
     return parsed;
 }
 
+template<class Member, class T, class U>
+bool parseEGModifierCurveHelper(const sfz::Opcode& opcode, sfz::CCMap<sfz::ModifierCurvePair<T>>& ccMap, sfz::OpcodeSpec<U> spec, Member member)
+{
+    if (opcode.parameters.back() >= sfz::config::numCCs)
+        return false;
+
+    ccMap[opcode.parameters.back()].*member = opcode.read(spec);
+    return true;
+}
+
 bool sfz::Region::parseEGOpcode(const Opcode& opcode, EGDescription& eg)
 {
     #define case_any_eg(param)                      \
         case hash("ampeg_" param):                  \
         case hash("pitcheg_" param):                \
         case hash("fileg_" param)                   \
+
+    auto setModifier = [&opcode] (auto& ccMap, auto& spec) -> bool {
+        return parseEGModifierCurveHelper(opcode, ccMap, spec, &ModifierCurvePair<float>::modifier);
+    };
+
+    auto setCurve = [&opcode] (auto& ccMap) -> bool {
+        return parseEGModifierCurveHelper(opcode, ccMap, Default::curveCC, &ModifierCurvePair<float>::curve);
+    };
 
     switch (opcode.lettersOnlyHash) {
     case_any_eg("attack"):
@@ -1108,53 +1127,60 @@ bool sfz::Region::parseEGOpcode(const Opcode& opcode, EGDescription& eg)
         eg.vel2sustain = opcode.read(Default::egPercentMod);
         break;
     case_any_eg("attack_oncc&"): // also attackcc&
-        if (opcode.parameters.back() >= config::numCCs)
+        if (!setModifier(eg.ccAttack, Default::egTimeMod))
             return false;
-
-        eg.ccAttack[opcode.parameters.back()] = opcode.read(Default::egTimeMod);
-
+        break;
+    case_any_eg("attack_curvecc&"):
+        if (!setCurve(eg.ccAttack))
+            return false;
         break;
     case_any_eg("decay_oncc&"): // also decaycc&
-        if (opcode.parameters.back() >= config::numCCs)
+        if (!setModifier(eg.ccDecay, Default::egTimeMod))
             return false;
-
-        eg.ccDecay[opcode.parameters.back()] = opcode.read(Default::egTimeMod);
-
+        break;
+    case_any_eg("decay_curvecc&"):
+        if (!setCurve(eg.ccDecay))
+            return false;
         break;
     case_any_eg("delay_oncc&"): // also delaycc&
-        if (opcode.parameters.back() >= config::numCCs)
+        if (!setModifier(eg.ccDelay, Default::egTimeMod))
             return false;
-
-        eg.ccDelay[opcode.parameters.back()] = opcode.read(Default::egTimeMod);
-
+        break;
+    case_any_eg("delay_curvecc&"):
+        if (!setCurve(eg.ccDelay))
+            return false;
         break;
     case_any_eg("hold_oncc&"): // also holdcc&
-        if (opcode.parameters.back() >= config::numCCs)
+        if (!setModifier(eg.ccHold, Default::egTimeMod))
             return false;
-
-        eg.ccHold[opcode.parameters.back()] = opcode.read(Default::egTimeMod);
-
+        break;
+    case_any_eg("hold_curvecc&"): // also attackcc&
+        if (!setCurve(eg.ccHold))
+            return false;
         break;
     case_any_eg("release_oncc&"): // also releasecc&
-        if (opcode.parameters.back() >= config::numCCs)
+        if (!setModifier(eg.ccRelease, Default::egTimeMod))
             return false;
-
-        eg.ccRelease[opcode.parameters.back()] = opcode.read(Default::egTimeMod);
-
+        break;
+    case_any_eg("release_curvecc&"): // also attackcc&
+        if (!setCurve(eg.ccRelease))
+            return false;
         break;
     case_any_eg("start_oncc&"): // also startcc&
-        if (opcode.parameters.back() >= config::numCCs)
+        if (!setModifier(eg.ccStart, Default::egPercentMod))
             return false;
-
-        eg.ccStart[opcode.parameters.back()] = opcode.read(Default::egPercentMod);
-
+        break;
+    case_any_eg("start_curvecc&"): // also startcc&
+        if (!setCurve(eg.ccStart))
+            return false;
         break;
     case_any_eg("sustain_oncc&"): // also sustaincc&
-        if (opcode.parameters.back() >= config::numCCs)
+        if (!setModifier(eg.ccSustain, Default::egPercentMod))
             return false;
-
-        eg.ccSustain[opcode.parameters.back()] = opcode.read(Default::egPercentMod);
-
+        break;
+    case_any_eg("sustain_curvecc&"): // also attackcc&
+        if (!setCurve(eg.ccSustain))
+            return false;
         break;
 
     case_any_eg("dynamic"):
@@ -1736,10 +1762,7 @@ bool sfz::Region::processGenericCc(const Opcode& opcode, OpcodeSpec<float> spec,
                     p.curve = opcode.read(Default::curveCC);
                     break;
                 case kOpcodeStepCcN:
-                {
-                    const OpcodeSpec<float> stepCC { 0.0f, {}, kPermissiveBounds };
-                    p.step = spec.normalizeInput(opcode.read(stepCC));
-                }
+                    p.step = spec.normalizeInput(opcode.read(Default::stepCC));
                     break;
                 case kOpcodeSmoothCcN:
                     p.smooth = opcode.read(Default::smoothCC);

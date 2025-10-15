@@ -275,7 +275,7 @@ struct Voice::Impl
     std::unique_ptr<LFO> lfoPitch_;
     std::unique_ptr<LFO> lfoFilter_;
 
-    ADSREnvelope egAmplitude_ { resources_.getMidiState() };
+    ADSREnvelope egAmplitude_ { resources_.getMidiState(), resources_.getCurves() };
     std::unique_ptr<ADSREnvelope> egPitch_;
     std::unique_ptr<ADSREnvelope> egFilter_;
 
@@ -529,8 +529,7 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
         impl.equalizers_[i].setup(region, i, impl.triggerEvent_.value);
     }
 
-    impl.baseFrequency_ = pitchOverridden ? equalTuning.getFrequencyOfKey(basePitch)
-                                          : tuning.getFrequencyOfKey(impl.triggerEvent_.number); // this is unused, should we bother?
+    impl.baseFrequency_ = pitchOverridden ? equalTuning.getFrequencyOfKey(basePitch) : tuning.getFrequencyOfKey(impl.triggerEvent_.number); // this is unused, should we bother?
     impl.sampleEnd_ = int(sampleEnd(region, midiState, impl.triggerEvent_.number));
     impl.sampleSize_ = impl.sampleEnd_- impl.sourcePosition_ - 1;
     impl.bendSmoother_.setSmoothing(region.bendSmooth, impl.sampleRate_);
@@ -995,6 +994,10 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
             (*modulationSpan)[i] += mod[i];
     }
     pan(*modulationSpan, leftBuffer, rightBuffer);
+
+    // add +3dB (10^(3/20)) to compensate for the pan stage (-3dB per stage)
+    applyGain1(1.4125375446227544f, leftBuffer);
+    applyGain1(1.4125375446227544f, rightBuffer);
 }
 
 void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
@@ -1035,9 +1038,9 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
     }
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
-    // add +3dB to compensate for the 2 pan stages (-3dB each stage)
-    applyGain1(1.4125375446227544f, leftBuffer);
-    applyGain1(1.4125375446227544f, rightBuffer);
+    // add +6dB (10^(6/20)) to compensate for the 2 pan stages (-3dB per stage)
+    applyGain1(1.9952623149688797f, leftBuffer);
+    applyGain1(1.9952623149688797f, rightBuffer);
 }
 
 void Voice::Impl::filterStageMono(AudioSpan<float> buffer) noexcept
@@ -1199,7 +1202,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         unsigned i = 0;
         while (i < numSamples) {
             int wrappedIndex = (*indices)[i] - loop.size * blockRestarts;
-            if (wrappedIndex > loop.end) {
+            while (wrappedIndex > loop.end) {
                 wrappedIndex -= loop.size;
                 blockRestarts += 1;
                 loop_.restarts += 1;
@@ -1864,7 +1867,7 @@ void Voice::setPitchEGEnabledPerVoice(bool havePitchEG)
 {
     Impl& impl = *impl_;
     if (havePitchEG)
-        impl.egPitch_.reset(new ADSREnvelope(impl.resources_.getMidiState()));
+        impl.egPitch_.reset(new ADSREnvelope(impl.resources_.getMidiState(), impl.resources_.getCurves()));
     else
         impl.egPitch_.reset();
 }
@@ -1873,7 +1876,7 @@ void Voice::setFilterEGEnabledPerVoice(bool haveFilterEG)
 {
     Impl& impl = *impl_;
     if (haveFilterEG)
-        impl.egFilter_.reset(new ADSREnvelope(impl.resources_.getMidiState()));
+        impl.egFilter_.reset(new ADSREnvelope(impl.resources_.getMidiState(), impl.resources_.getCurves()));
     else
         impl.egFilter_.reset();
 }
