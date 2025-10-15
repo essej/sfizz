@@ -100,7 +100,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         //----------------------------------------------------------------------
 
         MATCH("/region&/id", "") {
-            if (auto region = m.getRegion()) { m.reply(region->id->number()); }
+            if (auto region = m.getRegion()) { m.reply(region->id.number()); }
         } break;
 
         MATCH("/region&/delay", "") { m.reply(&Region::delay); } break;

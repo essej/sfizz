@@ -157,7 +157,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getRelease(const MidiState& state, CurveSet& curveSet, float velocity, int trigNumm, int delay) const noexcept
+    float getRelease(const MidiState& state, CurveSet& curveSet, float velocity, int trigNum, int delay) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { release + velocity * vel2release };

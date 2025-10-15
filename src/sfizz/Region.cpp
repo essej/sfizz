@@ -2533,32 +2533,32 @@ bool sfz::Region::generateEGOpcodes(std::vector<Opcode> & retOpcodes, const EGDe
     }
 
     for (const auto & val : eg.ccAttack) {
-        if (val.data != Default::egTimeMod)
-            retOpcodes.emplace_back(absl::StrCat(prefix, "attack_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data));
+        if (val.data.modifier != Default::egTimeMod)
+            retOpcodes.emplace_back(absl::StrCat(prefix, "attack_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data.modifier));
     }
     for (const auto & val : eg.ccDecay) {
-        if (val.data != Default::egTimeMod)
-            retOpcodes.emplace_back(absl::StrCat(prefix, "decay_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data));
+        if (val.data.modifier != Default::egTimeMod)
+            retOpcodes.emplace_back(absl::StrCat(prefix, "decay_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data.modifier));
     }
     for (const auto & val : eg.ccDelay) {
-        if (val.data != Default::egTimeMod)
-            retOpcodes.emplace_back(absl::StrCat(prefix, "delay_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data));
+        if (val.data.modifier != Default::egTimeMod)
+            retOpcodes.emplace_back(absl::StrCat(prefix, "delay_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data.modifier));
     }
     for (const auto & val : eg.ccHold) {
-        if (val.data != Default::egTimeMod)
-            retOpcodes.emplace_back(absl::StrCat(prefix, "hold_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data));
+        if (val.data.modifier != Default::egTimeMod)
+            retOpcodes.emplace_back(absl::StrCat(prefix, "hold_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data.modifier));
     }
     for (const auto & val : eg.ccRelease) {
-        if (val.data != Default::egTimeMod)
-            retOpcodes.emplace_back(absl::StrCat(prefix, "release_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data));
+        if (val.data.modifier != Default::egTimeMod)
+            retOpcodes.emplace_back(absl::StrCat(prefix, "release_oncc", val.cc), Opcode::stringValue(Default::egTimeMod, val.data.modifier));
     }
     for (const auto & val : eg.ccStart) {
-        if (val.data != Default::egPercentMod)
-            retOpcodes.emplace_back(absl::StrCat(prefix, "start_oncc", val.cc), Opcode::stringValue(Default::egPercentMod, val.data));
+        if (val.data.modifier != Default::egPercentMod)
+            retOpcodes.emplace_back(absl::StrCat(prefix, "start_oncc", val.cc), Opcode::stringValue(Default::egPercentMod, val.data.modifier));
     }
     for (const auto & val : eg.ccSustain) {
-        if (val.data != Default::egPercentMod)
-            retOpcodes.emplace_back(absl::StrCat(prefix, "sustain_oncc", val.cc), Opcode::stringValue(Default::egPercentMod, val.data));
+        if (val.data.modifier != Default::egPercentMod)
+            retOpcodes.emplace_back(absl::StrCat(prefix, "sustain_oncc", val.cc), Opcode::stringValue(Default::egPercentMod, val.data.modifier));
     }
 
     
