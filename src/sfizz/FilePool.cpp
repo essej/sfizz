@@ -141,8 +141,9 @@ void streamFromFile(sfz::AudioReader& reader, sfz::FileAudioBuffer& output, std:
     }
 }
 
-sfz::FilePool::FilePool()
-    : filesToLoad(alignedNew<FileQueue>()),
+sfz::FilePool::FilePool(bool shared)
+    : ignoreClear(shared),
+      filesToLoad(alignedNew<FileQueue>()),
       threadPool(globalThreadPool())
 {
     loadingJobs.reserve(config::maxVoices);
@@ -166,12 +167,15 @@ sfz::FilePool::~FilePool()
         job.wait();
 }
 
-bool sfz::FilePool::checkSample(std::string& filename) const noexcept
+bool sfz::FilePool::resolveSample(const fs::path &rootDirectory, std::string& filename) const noexcept
 {
     fs::path path { rootDirectory / filename };
     std::error_code ec;
-    if (fs::exists(path, ec))
+    if (fs::exists(path, ec)) {
+        DBG("Resolving " << filename << " to absolute path " << path);
+        filename = path.string();
         return true;
+    }
 
 #if defined(_WIN32)
     return false;
@@ -220,24 +224,22 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
         path /= it->path().filename();
     }
 
-    const auto newPath = fs::relative(path, rootDirectory, ec);
-    if (ec) {
-        DBG("Error extracting the new relative path for " << filename << " (Error code: " << ec.message() << ")");
-        return false;
-    }
-    DBG("Updating " << filename << " to " << newPath);
-    filename = newPath.string();
+    DBG("Resolving " << filename << " to absolute path " << path);
+    filename = path.string();
     return true;
 #endif
 }
 
-bool sfz::FilePool::checkSampleId(FileId& fileId) const noexcept
+bool sfz::FilePool::resolveSampleId(const fs::path &rootDirectory, FileId& fileId) const noexcept
 {
-    if (loadedFiles.contains(fileId))
-        return true;
+    {
+        std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+        if (loadedFiles.contains(fileId))
+            return true;
+    }
 
     std::string filename = fileId.filename();
-    bool result = checkSample(filename);
+    bool result = resolveSample(rootDirectory, filename);
     if (result)
         fileId = FileId(std::move(filename), fileId.isReverse());
     return result;
@@ -279,8 +281,15 @@ absl::optional<sfz::FileInformation> getReaderInformation(sfz::AudioReader* read
     return returnedValue;
 }
 
-absl::optional<sfz::FileInformation> sfz::FilePool::checkExistingFileInformation(const FileId& fileId) noexcept
+absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const FileId& fileId) noexcept
 {
+    std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+    return getFileInformationAlreadyLocked(fileId);
+}
+
+absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformationAlreadyLocked(const FileId& fileId) noexcept
+{
+    // Check for existing information
     const auto loadedFile = loadedFiles.find(fileId);
     if (loadedFile != loadedFiles.end())
         return loadedFile->second.information;
@@ -289,16 +298,7 @@ absl::optional<sfz::FileInformation> sfz::FilePool::checkExistingFileInformation
     if (preloadedFile != preloadedFiles.end())
         return preloadedFile->second.information;
 
-    return {};
-}
-
-absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const FileId& fileId) noexcept
-{
-    auto existingInformation = checkExistingFileInformation(fileId);
-    if (existingInformation)
-        return existingInformation;
-
-    const fs::path file { rootDirectory / fileId.filename() };
+    const fs::path file { fileId.filename() };
 
     if (!fs::exists(file))
         return {};
@@ -309,18 +309,20 @@ absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const Fil
 
 bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexcept
 {
+    std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+
     const auto loadedFile = loadedFiles.find(fileId);
     if (loadedFile != loadedFiles.end()) {
         loadedFile->second.preloadCallCount++;
         return true;
     }
 
-    auto fileInformation = getFileInformation(fileId);
+    auto fileInformation = getFileInformationAlreadyLocked(fileId);
     if (!fileInformation)
         return false;
 
     fileInformation->maxOffset = maxOffset;
-    const fs::path file { rootDirectory / fileId.filename() };
+    const fs::path file { fileId.filename() };
     AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
 
     const auto frames = static_cast<uint32_t>(reader->frames());
@@ -357,6 +359,8 @@ bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexce
 
 void sfz::FilePool::resetPreloadCallCounts() noexcept
 {
+    std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+
     for (auto& preloadedFile: preloadedFiles)
         preloadedFile.second.preloadCallCount = 0;
 
@@ -366,6 +370,8 @@ void sfz::FilePool::resetPreloadCallCounts() noexcept
 
 void sfz::FilePool::removeUnusedPreloadedData() noexcept
 {
+    std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+
     for (auto it = preloadedFiles.begin(), end = preloadedFiles.end(); it != end; ) {
         auto copyIt = it++;
         if (copyIt->second.preloadCallCount == 0) {
@@ -385,7 +391,9 @@ void sfz::FilePool::removeUnusedPreloadedData() noexcept
 
 sfz::FileDataHolder sfz::FilePool::loadFile(const FileId& fileId) noexcept
 {
-    auto fileInformation = getFileInformation(fileId);
+    std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+
+    auto fileInformation = getFileInformationAlreadyLocked(fileId);
     if (!fileInformation)
         return {};
 
@@ -395,7 +403,7 @@ sfz::FileDataHolder sfz::FilePool::loadFile(const FileId& fileId) noexcept
         return { &existingFile->second };
     }
 
-    const fs::path file { rootDirectory / fileId.filename() };
+    const fs::path file { fileId.filename() };
     AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
 
     const auto frames = static_cast<uint32_t>(reader->frames());
@@ -411,6 +419,8 @@ sfz::FileDataHolder sfz::FilePool::loadFile(const FileId& fileId) noexcept
 
 sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::vector<char>& data) noexcept
 {
+    std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+
     const auto loaded = loadedFiles.find(fileId);
     if (loaded != loadedFiles.end())
         return { &loaded->second };
@@ -431,6 +441,9 @@ sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::
 
 sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>& fileId) noexcept
 {
+    // Only need a shared (non-exclusive) lock since we're not changing the file lists, only querying them
+    std::shared_lock<std::shared_mutex> guard{loadedFilesMutex};
+    
     const auto loaded = loadedFiles.find(*fileId);
     if (loaded != loadedFiles.end())
         return { &loaded->second };
@@ -459,6 +472,8 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
 
 void sfz::FilePool::setPreloadSize(uint32_t preloadSize) noexcept
 {
+    std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+
     this->preloadSize = preloadSize;
     if (loadInRam)
         return;
@@ -468,7 +483,7 @@ void sfz::FilePool::setPreloadSize(uint32_t preloadSize) noexcept
         auto& fileId = preloadedFile.first;
         auto& fileData = preloadedFile.second;
         const auto maxOffset = fileData.information.maxOffset;
-        fs::path file { rootDirectory / fileId.filename() };
+        fs::path file { fileId.filename() };
         AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
         const auto frames = reader->frames();
         const auto framesToLoad = min(frames, maxOffset + preloadSize);
@@ -487,7 +502,7 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
         return;
     }
 
-    const fs::path file { rootDirectory / id->filename() };
+    const fs::path file { id->filename() };
     std::error_code readError;
     AudioReaderPtr reader = createAudioReader(file, id->isReverse(), &readError);
 
@@ -541,6 +556,8 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
 
 void sfz::FilePool::clear()
 {
+    if (ignoreClear) return;
+    std::unique_lock<std::shared_mutex> loadedFilesGuard{loadedFilesMutex};
     std::lock_guard<SpinMutex> guard { garbageAndLastUsedMutex };
     emptyFileLoadingQueues();
     garbageToCollect.clear();
@@ -639,8 +656,10 @@ void sfz::FilePool::setRamLoading(bool loadInRam) noexcept
     this->loadInRam = loadInRam;
 
     if (loadInRam) {
+        std::unique_lock<std::shared_mutex> guard{loadedFilesMutex};
+
         for (auto& preloadedFile : preloadedFiles) {
-            fs::path file { rootDirectory / preloadedFile.first.filename() };
+            fs::path file { preloadedFile.first.filename() };
             AudioReaderPtr reader = createAudioReader(file, preloadedFile.first.isReverse());
             auto& fileData = preloadedFile.second;
             fileData.preloadedData = readFromFile(
@@ -664,6 +683,9 @@ void sfz::FilePool::triggerGarbageCollection() noexcept
     swapAndPopAll(lastUsedFiles, [&](const FileId& id) {
         if (garbageToCollect.size() == garbageToCollect.capacity())
            return false;
+
+        // Only need a shared (non-exclusive) lock since we're deciding whether it should be removed
+        std::shared_lock<std::shared_mutex> guard{loadedFilesMutex};
 
         auto it = preloadedFiles.find(id);
         if (it == preloadedFiles.end()) {

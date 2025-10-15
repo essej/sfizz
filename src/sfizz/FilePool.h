@@ -45,6 +45,7 @@
 #include <thread>
 #include <future>
 #include <memory>
+#include <shared_mutex>
 class ThreadPool;
 
 namespace sfz {
@@ -195,22 +196,26 @@ public:
      *
      * This creates the background threads based on config::numBackgroundThreads
      * as well as the garbage collection thread.
+
+     * @param shared ignore explicit `.clear()` calls, rely fully on GC
      */
-    FilePool();
+    FilePool(bool shared=false);
+    
+    bool isShared() const noexcept {
+	return ignoreClear;
+    }
 
     ~FilePool();
-    /**
-     * @brief Set the root directory from which to search for files to load
-     *
-     * @param directory
-     */
-    void setRootDirectory(const fs::path& directory) noexcept { rootDirectory = directory; }
+
     /**
      * @brief Get the number of preloaded sample files
      *
      * @return size_t
      */
-    size_t getNumPreloadedSamples() const noexcept { return preloadedFiles.size() + loadedFiles.size(); }
+    size_t getNumPreloadedSamples() const noexcept {
+        std::shared_lock<std::shared_mutex> guard{loadedFilesMutex};
+        return preloadedFiles.size() + loadedFiles.size();
+    }
 
     /**
      * @brief Get metadata information about a file.
@@ -251,22 +256,24 @@ public:
     FileDataHolder loadFromRam(const FileId& fileId, const std::vector<char>& data) noexcept;
 
     /**
-     * @brief Check that the sample exists. If not, try to find it in a case insensitive way.
+     * @brief Resolve a sample to an absolute path if it exists, including a case insensitive search.
      *
+     * @param rootDirectory the root directory to start the search from
      * @param filename the sample filename; may be updated by the method
      * @return true if the sample exists or was updated properly
      * @return false if no sample was found even with a case insensitive search
      */
-    bool checkSample(std::string& filename) const noexcept;
+    bool resolveSample(const fs::path &rootDirectory, std::string& filename) const noexcept;
 
     /**
-     * @brief Check that the sample exists. If not, try to find it in a case insensitive way.
+     * @brief Resolve a sample to an absolute path if it exists, including a case insensitive search.
      *
+     * @param rootDirectory the root directory to start the search from
      * @param fileId the sample file identifier; may be updated by the method
      * @return true if the sample exists or was updated properly
      * @return false if no sample was found even with a case insensitive search
      */
-    bool checkSampleId(FileId& fileId) const noexcept;
+    bool resolveSampleId(const fs::path &rootDirectory, FileId& fileId) const noexcept;
 
     /**
      * @brief Clear all preloaded files.
@@ -339,9 +346,8 @@ public:
      */
     void triggerGarbageCollection() noexcept;
 private:
-
-    absl::optional<sfz::FileInformation> checkExistingFileInformation(const FileId& fileId) noexcept;
-    fs::path rootDirectory;
+    // Ignore `.clear()` calls, which is necessary if we're used by multiple `Synth`s
+    const bool ignoreClear;
 
     bool loadInRam { config::loadInRam };
     uint32_t preloadSize { config::preloadSize };
@@ -362,7 +368,7 @@ private:
         FileData* data { nullptr };
     };
 
-    using FileQueue = atomic_queue::AtomicQueue2<QueuedFileData, config::maxVoices>;
+    using FileQueue = atomic_queue::AtomicQueue2<QueuedFileData, config::maxFilePromises>;
     aligned_unique_ptr<FileQueue> filesToLoad;
 
     void dispatchingJob() noexcept;
@@ -379,7 +385,9 @@ private:
 
     std::shared_ptr<ThreadPool> threadPool;
 
-    // Preloaded data
+    // (Pre)loaded data
+    mutable std::shared_mutex loadedFilesMutex;
+    absl::optional<FileInformation> getFileInformationAlreadyLocked(const FileId& fileId) noexcept;
     absl::flat_hash_map<FileId, FileData> preloadedFiles;
     absl::flat_hash_map<FileId, FileData> loadedFiles;
     LEAK_DETECTOR(FilePool);

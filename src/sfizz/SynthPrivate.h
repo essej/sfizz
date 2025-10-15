@@ -20,7 +20,7 @@
 namespace sfz {
 
 struct Synth::Impl final: public Parser::Listener {
-    Impl();
+    Impl(const std::shared_ptr<FilePool> &maybeFilePool);
     ~Impl();
 
     /**
@@ -353,6 +353,7 @@ struct Synth::Impl final: public Parser::Listener {
     Resources resources_;
 
     // Root path
+    fs::path rootDirectory_;
     std::string rootPath_;
 
     // Control opcodes

@@ -50,8 +50,8 @@ namespace sfz {
 // unless set to permissive, the loader rejects sfz files with errors
 static constexpr bool loaderParsesPermissively = true;
 
-Synth::Synth()
-: impl_(new Impl) // NOLINT: (paul) I don't get why clang-tidy complains here
+Synth::Synth(const std::shared_ptr<FilePool> &maybeFilePool)
+: impl_(new Impl(maybeFilePool)) // NOLINT: (paul) I don't get why clang-tidy complains here
 {
 }
 
@@ -61,7 +61,8 @@ Synth::~Synth()
 
 }
 
-Synth::Impl::Impl()
+Synth::Impl::Impl(const std::shared_ptr<FilePool> &maybeFilePool)
+ : resources_(maybeFilePool)
 {
     initializeSIMDDispatchers();
     initializeInterpolators();
@@ -297,6 +298,7 @@ void Synth::Impl::clear()
     sets_.clear();
     layers_.clear();
     resources_.clearNonState();
+    rootDirectory_.clear();
     rootPath_.clear();
     numGroups_ = 0;
     numMasters_ = 0;
@@ -744,11 +746,10 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
     FilePool& filePool = resources_.getFilePool();
     WavetablePool& wavePool = resources_.getWavePool();
 
-    const fs::path& rootDirectory = parser_.originalDirectory();
-    filePool.setRootDirectory(rootDirectory);
+    rootDirectory_ = parser_.originalDirectory();
 
     // a string representation used for OSC purposes
-    rootPath_ = u8EncodedString(rootDirectory);
+    rootPath_ = u8EncodedString(rootDirectory_);
 
     size_t currentRegionIndex = startRegionIdx;
     size_t currentRegionCount = layers_.size();
@@ -781,7 +782,7 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
         absl::optional<FileInformation> fileInformation;
 
         if (!region.isGenerator()) {
-            if (!filePool.checkSampleId(*region.sampleId)) {
+            if (!filePool.resolveSampleId(rootDirectory_, *region.sampleId)) {
                 removeCurrentRegion();
                 continue;
             }
